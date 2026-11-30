@@ -248,13 +248,23 @@ struct CheckoutView: View {
     private func lineRow(_ item: CartLine) -> some View {
         VStack(spacing: 10) {
             HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.brandLight)
-                    .frame(width: 56, height: 56)
-                    .overlay(
-                        Image(systemName: item.deal.kind == .grocery ? "basket" : "fork.knife")
-                            .foregroundStyle(Color.brand)
-                    )
+                // Photo of the deal (falls back to the icon if there is no picture)
+                Group {
+                    if let photoURL = item.deal.photoURL,
+                       let url = URL(string: photoURL) {
+                        CachedAsyncImage(url: url) { image in
+                            image
+                                .resizable()
+                                .scaledToFill()
+                        } placeholder: {
+                            linePlaceholder(item)
+                        }
+                    } else {
+                        linePlaceholder(item)
+                    }
+                }
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.deal.title)
@@ -325,6 +335,16 @@ struct CheckoutView: View {
                 }
             }
         }
+    }
+
+    /// Icon shown while the photo loads, or when the deal has no photo.
+    private func linePlaceholder(_ item: CartLine) -> some View {
+        RoundedRectangle(cornerRadius: 12)
+            .fill(Color.brandLight)
+            .overlay(
+                Image(systemName: item.deal.kind == .grocery ? "basket" : "fork.knife")
+                    .foregroundStyle(Color.brand)
+            )
     }
 
     private func changeQuantity(_ item: CartLine, by amount: Int) {
