@@ -332,6 +332,15 @@ struct DealDetailView: View {
     // MARK: - Deal image
 
     private var dealImage: some View {
+        // A clear box of fixed size holds the picture, so a wide photo cannot push the page wider than the screen
+        Color.clear
+            .frame(height: 230)
+            .frame(maxWidth: .infinity)
+            .overlay { dealImageContent }
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var dealImageContent: some View {
         Group {
             if let photoURL = deal.photoURL,
                let url = URL(string: photoURL) {
@@ -353,9 +362,6 @@ struct DealDetailView: View {
                 imagePlaceholder
             }
         }
-        .frame(height: 230)
-        .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
     }
 
     private var imagePlaceholder: some View {

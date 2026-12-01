@@ -8,7 +8,7 @@
 //  Business "Sales & analytics" screen, opened from the Profile tab.
 //  Switch between Weekly, Monthly and All time to see total sales, orders,
 //  average order, meals saved and best sellers.
-//  Weekly has a bar for each day of this week, Monthly has a bar for each month,
+//  Weekly covers the last 7 days (a bar for each day), Monthly covers the last 30 days (a bar for each 5 days),
 //  and All time has a line that shows how total sales grew (no dates).
 //  Only orders that were picked up are counted, by the day they were ordered.
 //
@@ -61,14 +61,15 @@ struct SalesAnalyticsView: View {
     }
 
     /// Where the chosen period starts (nil = all time).
+    /// Weekly = the last 7 days (today and the 6 days before). Monthly = the last 30 days.
+    /// Because both end today, Monthly can never be smaller than Weekly.
     private var periodStart: Date? {
+        let today = calendar.startOfDay(for: Date())
         switch period {
         case .week:
-            // the start of the current week
-            return calendar.dateInterval(of: .weekOfYear, for: Date())?.start
-                ?? calendar.startOfDay(for: Date())
+            return calendar.date(byAdding: .day, value: -6, to: today)
         case .month:
-            return calendar.date(from: calendar.dateComponents([.year, .month], from: Date()))
+            return calendar.date(byAdding: .day, value: -29, to: today)
         case .all:
             return nil
         }
@@ -92,24 +93,18 @@ struct SalesAnalyticsView: View {
         periodOrders.isEmpty ? 0 : totalSales / Double(periodOrders.count)
     }
 
-    /// "18% vs last week" compared with the period before (not for All time).
+    /// "18% vs previous 7 days": compared with the same number of days before (not for All time).
     private var change: (text: String, isUp: Bool)? {
         guard let start = periodStart else { return nil }
-        let previousStart: Date?
-        switch period {
-        case .week: previousStart = calendar.date(byAdding: .day, value: -7, to: start)
-        case .month: previousStart = calendar.date(byAdding: .month, value: -1, to: start)
-        case .all: previousStart = nil
-        }
-        guard let previousStart else { return nil }
+        let days = period == .week ? 7 : 30
+        guard let previousStart = calendar.date(byAdding: .day, value: -days, to: start) else { return nil }
 
         let before = sales(of: ordersBetween(previousStart, start))
         guard before > 0 else { return nil }
 
         let percent = Int(((totalSales - before) / before * 100).rounded())
-        let word = period == .week ? "last week" : "last month"
         let arrow = percent >= 0 ? "↑" : "↓"
-        return ("\(arrow) \(abs(percent))% vs \(word)", percent >= 0)
+        return ("\(arrow) \(abs(percent))% vs previous \(days) days", percent >= 0)
     }
 
     /// Bars of the chart: days for Weekly, months for Monthly (none for All time).
@@ -126,22 +121,14 @@ struct SalesAnalyticsView: View {
             }
 
         case .month:
-            // From the first order's month to this month (at least 3 bars, at most 6)
-            let thisMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: Date())) ?? Date()
-            let firstDate = doneOrders.map { $0.createdAt }.min() ?? Date()
-            let firstMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: firstDate)) ?? thisMonth
-            let oldest = calendar.date(byAdding: .month, value: -5, to: thisMonth) ?? thisMonth
-            let newest = calendar.date(byAdding: .month, value: -2, to: thisMonth) ?? thisMonth
-
-            var month = min(max(firstMonth, oldest), newest)
-            var result: [Bar] = []
-            while month <= thisMonth {
-                let next = calendar.date(byAdding: .month, value: 1, to: month) ?? thisMonth.addingTimeInterval(1)
-                result.append(Bar(label: month.formatted(.dateTime.month(.abbreviated)),
-                                  value: sales(of: ordersBetween(month, next))))
-                month = next
+            // 6 bars of 5 days each, covering the last 30 days
+            let monthStart = periodStart ?? calendar.startOfDay(for: Date())
+            return (0..<6).map { index in
+                let from = calendar.date(byAdding: .day, value: index * 5, to: monthStart) ?? monthStart
+                let to = calendar.date(byAdding: .day, value: 5, to: from) ?? from
+                return Bar(label: from.formatted(.dateTime.day().month(.abbreviated)),
+                           value: sales(of: ordersBetween(from, to)))
             }
-            return result
 
         case .all:
             return []   // All time has no chart
@@ -151,8 +138,8 @@ struct SalesAnalyticsView: View {
     /// Small text under "Total sales" that says which period the numbers are for.
     private var periodName: String {
         switch period {
-        case .week: return "This week"
-        case .month: return "This month"
+        case .week: return "Last 7 days"
+        case .month: return "Last 30 days"
         case .all: return "All time"
         }
     }
