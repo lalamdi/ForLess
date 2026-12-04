@@ -31,6 +31,12 @@ struct AddDealView: View {
     @State private var pickupStart = AddDealView.today(hour: 17)   // 5:00 PM
     @State private var pickupEnd = AddDealView.today(hour: 19)     // 7:00 PM
     @State private var expiry = Calendar.current.date(byAdding: .day, value: 2, to: Date()) ?? Date()
+    @State private var mealPeriod: MealPeriod = .lunch   // Sprint 6: which meal the surplus is from
+
+    /// Sprint 6 food-safety limit: ready-to-eat food should not be kept out of
+    /// temperature control (between 5°C and 60°C) for more than 4 hours in total
+    /// (the "2-hour/4-hour" guideline). So a meal's pickup window can be at most 4 hours.
+    static let maxMealWindowHours = 4.0
     @State private var errorMessage: String?
     @State private var showPublished = false
 
@@ -41,6 +47,9 @@ struct AddDealView: View {
     @State private var showLibrary = false
     @State private var showCamera = false
     @State private var isPublishing = false
+
+    // Sprint 6: photos used in this store's earlier deals, so they can be reused
+    @State private var previousPhotos: [String] = []
  
     // MARK: - Example text (changes with Meal / Grocery item)
  
@@ -131,6 +140,11 @@ struct AddDealView: View {
                     }
  
                     quantityRow
+
+                    // Sprint 6: which meal the surplus is left over from (meals only)
+                    if kind == .meal {
+                        mealPeriodPicker
+                    }
  
                     // Pickup window (today)
                     Text("Pickup window (today)")
@@ -147,6 +161,13 @@ struct AddDealView: View {
                         }
                     }
  
+                    // Sprint 6: food-safety note for meals
+                    if kind == .meal {
+                        Label("Leftover meals should be picked up within \(Int(Self.maxMealWindowHours)) hours. Ready-to-eat food kept between 5°C and 60°C for longer should be thrown away.", systemImage: "thermometer.medium")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.muted)
+                    }
+
                     // Expiry date is only for groceries
                     if kind == .grocery {
                         LabeledField(label: "Expiry date (shown to customers)") {
@@ -277,7 +298,57 @@ struct AddDealView: View {
                 }
                 .buttonStyle(.plain)
             }
+
+            if !previousPhotos.isEmpty {
+                previousPhotosRow
+            }
         }
+    }
+
+    /// Sprint 6: earlier photos of this store. Tapping one uses it again,
+    /// so the business doesn't have to take the same picture every time.
+    private var previousPhotosRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Or reuse a previous photo")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.muted)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(previousPhotos, id: \.self) { link in
+                        Button {
+                            Task { photo = await Self.image(from: link) }
+                        } label: {
+                            Group {
+                                if let url = URL(string: link) {
+                                    CachedAsyncImage(url: url) { image in
+                                        image.resizable().scaledToFill()
+                                    } placeholder: {
+                                        Color.brandLight
+                                    }
+                                } else {
+                                    Color.brandLight
+                                }
+                            }
+                            .frame(width: 64, height: 64)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Turns a saved photo link ("data:" or https) back into a picture.
+    private static func image(from link: String) async -> UIImage? {
+        if link.hasPrefix("data:"),
+           let comma = link.firstIndex(of: ","),
+           let bytes = Data(base64Encoded: String(link[link.index(after: comma)...])) {
+            return UIImage(data: bytes)
+        }
+        guard let url = URL(string: link),
+              let result = try? await URLSession.shared.data(from: url) else { return nil }
+        return UIImage(data: result.0)
     }
 
     /// White button under the picture (Change photo / Remove).
@@ -318,6 +389,45 @@ struct AddDealView: View {
         .buttonStyle(.plain)
     }
  
+    /// Sprint 6: Breakfast / Lunch / Dinner. Picking one fills in a usual pickup window for that meal.
+    private var mealPeriodPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Left over from")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.ink)
+            HStack(spacing: 4) {
+                ForEach(MealPeriod.allCases, id: \.self) { option in
+                    Button {
+                        mealPeriod = option
+                        let window = Self.usualWindow(for: option)
+                        pickupStart = Self.today(hour: window.start.hour, minute: window.start.minute)
+                        pickupEnd = Self.today(hour: window.end.hour, minute: window.end.minute)
+                    } label: {
+                        Text(option.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .foregroundStyle(mealPeriod == option ? Color.brandText : Color.muted)
+                            .background(mealPeriod == option ? Color.white : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(4)
+            .background(Color(hex: 0xEFE7E1), in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    /// A usual pickup window after each meal service (the business can still change it).
+    private static func usualWindow(for period: MealPeriod) -> (start: (hour: Int, minute: Int), end: (hour: Int, minute: Int)) {
+        switch period {
+        case .breakfast: return ((11, 0), (13, 0))    // after breakfast service
+        case .lunch:     return ((15, 30), (18, 30))  // after lunch service
+        case .dinner:    return ((21, 30), (23, 30))  // after dinner service
+        }
+    }
+
     /// Price box with "QAR" in front.
     private func priceField(_ placeholder: String, text: Binding<String>) -> some View {
         HStack(spacing: 6) {
@@ -373,8 +483,22 @@ struct AddDealView: View {
         if store == nil {
             errorMessage = "No store is linked to this account yet. In Firestore, set the store's ownerId to your user ID."
         }
+        await loadPreviousPhotos()
     }
  
+    /// Photos from this store's earlier deals (newest first, no repeats, at most 12).
+    private func loadPreviousPhotos() async {
+        guard let storeId = store?.id,
+              let deals = try? await data.fetchDeals(storeId: storeId) else { return }
+        var seen = Set<String>()
+        previousPhotos = deals
+            .sorted { $0.pickupStart > $1.pickupStart }
+            .compactMap { $0.photoURL }
+            .filter { seen.insert($0).inserted }
+            .prefix(12)
+            .map { $0 }
+    }
+
     /// Checks the form, then saves the deal in Firestore.
     private func publish() async {
         errorMessage = nil
@@ -401,6 +525,11 @@ struct AddDealView: View {
         let end = todayAt(pickupEnd)
         guard end > start else {
             errorMessage = "The pickup end time must be after the start time."
+            return
+        }
+        // Sprint 6: food-safety limit for leftover meals
+        if kind == .meal && end.timeIntervalSince(start) > Self.maxMealWindowHours * 3600 {
+            errorMessage = "For food safety, a meal's pickup window can be at most \(Int(Self.maxMealWindowHours)) hours."
             return
         }
  
@@ -434,12 +563,17 @@ struct AddDealView: View {
             quantityLeft: quantity,
             pickupStart: start,
             pickupEnd: end,
-            expiryDate: expiryDate
+            expiryDate: expiryDate,
+            mealPeriod: kind == .meal ? mealPeriod : nil,
+            postedQuantity: quantity
         )
  
         do {
             _ = try data.createDeal(newDeal)
             showPublished = true
+            if let photoURL, !previousPhotos.contains(photoURL) {
+                previousPhotos.insert(photoURL, at: 0)
+            }
             clearForm()
         } catch {
             errorMessage = error.localizedDescription
@@ -460,8 +594,8 @@ struct AddDealView: View {
     // MARK: - Dates
  
     /// Today at a given hour, e.g. today(hour: 17) is today at 5:00 PM.
-    private static func today(hour: Int) -> Date {
-        Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) ?? Date()
+    private static func today(hour: Int, minute: Int = 0) -> Date {
+        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
     }
  
     /// Takes only the hour and minute from a picked time and puts them on today's date.

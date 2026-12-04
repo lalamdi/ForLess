@@ -299,7 +299,45 @@ struct DashboardView: View {
                 .padding(.vertical, 4)
                 .foregroundStyle(Color.brandDark)
                 .background(Color.brandLight, in: Capsule())
+
+            // Sprint 6: manage a live deal (change how many are left, or end it early)
+            Menu {
+                Button {
+                    Task { await setQuantity(deal, to: deal.quantityLeft + 1) }
+                } label: {
+                    Label("One more available", systemImage: "plus")
+                }
+                Button {
+                    Task { await setQuantity(deal, to: deal.quantityLeft - 1) }
+                } label: {
+                    Label("One less available", systemImage: "minus")
+                }
+                Button(role: .destructive) {
+                    Task { await setQuantity(deal, to: 0) }
+                } label: {
+                    Label("End deal now", systemImage: "xmark.circle")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Color.muted)
+                    .padding(.leading, 6)
+            }
+            .accessibilityLabel("Manage \(deal.title)")
         }
         .padding(.vertical, 12)
+    }
+
+    /// Sprint 6: saves the new quantity in Firestore and updates the list on screen.
+    private func setQuantity(_ deal: Deal, to value: Int) async {
+        guard let id = deal.id else { return }
+        do {
+            try await data.setQuantityLeft(dealId: id, to: value)
+            if let index = deals.firstIndex(where: { $0.id == id }) {
+                deals[index].quantityLeft = max(0, value)
+            }
+        } catch {
+            model.errorMessage = error.localizedDescription
+        }
     }
 }

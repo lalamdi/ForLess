@@ -186,7 +186,7 @@ struct BusinessProfileView: View {
             Divider()
 
             NavigationLink {
-                SalesAnalyticsView(orders: model.orders, deals: model.deals)
+                SalesAnalyticsView(orders: model.orders, deals: model.deals, storeId: model.store?.id)
             } label: {
                 menuRow(icon: "chart.bar", title: "Sales & analytics", subtitle: "This week, this month, all time")
             }

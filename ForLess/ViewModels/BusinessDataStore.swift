@@ -60,4 +60,10 @@ extension DataStore {
             let reference = try Firestore.firestore().collection("deals").addDocument(from: deal)
             return reference.documentID
         }
+
+    /// Sprint 6: sets how many of a deal are left (0 ends the deal early).
+    func setQuantityLeft(dealId: String, to value: Int) async throws {
+        try await Firestore.firestore().collection("deals").document(dealId)
+            .updateData(["quantityLeft": max(0, value)])
+    }
 }

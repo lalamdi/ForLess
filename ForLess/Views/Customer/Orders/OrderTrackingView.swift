@@ -356,6 +356,19 @@ struct OrderTrackingView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Color.muted)
 
+            // Sprint 6: open directions to the store in Google Maps
+            // (the Google Maps app if installed, otherwise the browser)
+            if let directionsURL {
+                Link(destination: directionsURL) {
+                    Label("Get directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(Color.brand, in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+
             Divider()
 
             Text("Order date")
@@ -377,6 +390,17 @@ struct OrderTrackingView: View {
             Color.white,
             in: RoundedRectangle(cornerRadius: 18)
         )
+    }
+
+    /// Google Maps directions link to the store (store name + address).
+    private var directionsURL: URL? {
+        guard !address.isEmpty, address != "Address unavailable" else { return nil }
+        var parts = URLComponents(string: "https://www.google.com/maps/dir/")
+        parts?.queryItems = [
+            URLQueryItem(name: "api", value: "1"),
+            URLQueryItem(name: "destination", value: "\(storeName), \(address)")
+        ]
+        return parts?.url
     }
 
     // MARK: - Order Summary
@@ -514,6 +538,10 @@ struct OrderTrackingView: View {
                     // Open the thank-you screen when the order changes to picked up.
                     if updatedStatus == .pickedUp && currentStatus != .pickedUp {
                         showThankYou = true
+                    }
+                    // Sprint 6: no pickup reminder needed once the order is done
+                    if updatedStatus == .pickedUp || updatedStatus == .cancelled {
+                        NotificationManager.cancelReminders(orderId: orderID)
                     }
                     currentStatus = updatedStatus
                 }
