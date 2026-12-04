@@ -28,7 +28,7 @@ For students, it means cheaper meals and groceries close to campus. For business
 ### 4. Are there opportunities for growth or further development? (Future Implementations)
 - Sign up and test with more real restaurants and stores
 - Real payments (payment options are shown in the app, but no payment is processed yet)
-- Push notifications for new deals and order updates (the settings screen exists, but notifications are not sent yet)
+- Push notifications for new deals and order updates (pickup and expiry reminders already work as local notifications, but push notifications from a server are not built yet)
 - Link every store to its Google Place (the Google Places service is built, but our sample stores are not linked to it yet)
 - Sign up with an SMS phone number (we did not build this because it needs a paid Firebase plan, so we used email and password with email verification instead)
 - Android version, and support for more cities
@@ -70,22 +70,34 @@ For students, it means cheaper meals and groceries close to campus. For business
 | ![Orders](Images/business_orders.png) | ![Preparing](Images/business_order_preparing.png) | ![Code](Images/business_pickup_code.png) |
 
 ### Feature 6: Add a surplus deal
-- **What it does:** The business posts a deal as a meal or a grocery item, with a photo (camera or library), name, description, original and deal price, quantity and pickup window. Grocery items also have an expiry date.
-- **Design rationale:** Posting should take less than a minute during a busy day. This follows what the expert reviewers asked for: deal photos and expiry information.
+- **What it does:** The business posts a deal as a meal or a grocery item, with a photo (camera or library), name, description, original and deal price, quantity and pickup window. Grocery items also have an expiry date. For meals, the business picks which meal the surplus is left over from (Breakfast, Lunch or Dinner), and the pickup window is filled in with a usual time. A food-safety limit keeps a meal's pickup window to at most 4 hours. Tapping an earlier photo reuses it, so the same picture does not need to be taken again. On the dashboard, the "…" menu next to a live deal lets the business add or remove one portion or end the deal early.
+- **Design rationale:** Posting should take less than a minute during a busy day. This follows what the expert reviewers asked for: deal photos and expiry information. The 4-hour limit follows the common food-safety guideline for ready-to-eat food.
 
 ![Add deal](Images/adddeal.png)
 
+![Manage a deal](Images/manage_deal.png)
+
 ### Feature 7: Sales and analytics
-- **What it does:** The business profile has a sales page with weekly, monthly and all-time totals, a chart, the average order value, meals saved and best-selling items.
-- **Design rationale:** Experts told us stores want to see what surplus selling earns them. Showing "meals saved" also connects the numbers to the waste goal.
+- **What it does:** The business profile has a sales page with totals for the last 7 days, the last 30 days and all time, a chart, the average order value, meals saved and best-selling items. A "Surplus by meal" card shows, for breakfast, lunch, dinner and groceries, how much sold and how much was left unsold, and gives a tip. A Customers card shows unique and returning customers and how many orders were completed. A "Your impact" card shows food rescued, CO₂e avoided and the money customers saved (food and CO₂e are estimates, and the screen says so).
+- **Design rationale:** Experts told us stores want to see what surplus selling earns them. The surplus card shows which meal is left over most often, so a store can post it earlier or with a bigger discount. The impact card connects the numbers to the waste goal (UN SDG 12.3).
 
 ![Sales](Images/sales.png)
+
+![Customers and impact](Images/sales_impact.png)
 
 ### Feature 8: Accounts, verification and profile
 - **What it does:** Customers and businesses sign up with an email and password, and the app sends a verification email. The account is only opened after the link is tapped. Users can edit their profile, manage saved locations, and see their order history, favorites and a summary of money saved and meals rescued.
 - **Design rationale:** Email verification keeps accounts real. Choosing "Customer" or "Business" at sign-in keeps the two sides separate.
 
 ![Verify email](Images/verify_email.png)
+
+### Feature 9: Reminders and directions
+- **What it does:** When a customer places an order, the app schedules a "Pickup soon" reminder 15 minutes before the pickup window starts. For grocery items it also schedules a reminder at 9:00 am the day before they expire (this can be switched off in Profile → Notifications). The reminders are cancelled when the order is picked up or cancelled. The order tracking screen has a "Get directions" button that opens Google Maps with the route to the store (for example, from the CMU Qatar campus to Za'atar W Zeit in Education City). In My Orders, each order shows the store name and date first, followed by its items.
+- **Design rationale:** A reminder helps the customer collect the food in time, so it does not go to waste. Directions save the customer from searching for the store. These are local notifications, so no server is needed. Push notifications for new deals and order updates are still future work.
+
+| Get directions | Route in Google Maps (CMU Qatar to Za'atar W Zeit) | My Orders |
+|---|---|---|
+| ![Get directions](Images/tracking_directions.png) | ![Google Maps](Images/directions_map.png) | ![My Orders](Images/orders_list.png) |
 
 ---
 
@@ -103,7 +115,8 @@ ForLess/
 │   ├── Models/           # User, Store, Deal, Order (with their enums)
 │   ├── ViewModels/       # AuthManager, DataStore, BusinessDataStore, BusinessOrdersViewModel,
 │   │                     # CartStore, LocationManager, GooglePlacesViewModel
-│   ├── Services/         # GooglePlacesService (Google Places API), PhotoStorage (photo compression)
+│   ├── Services/         # GooglePlacesService (Google Places API), PhotoStorage (photo compression),
+│   │                     # NotificationManager (local pickup and expiry reminders)
 │   ├── Views/
 │   │   ├── Auth/         # Sign in, create account, splash
 │   │   ├── Customer/     # CustomerTabView, plus:
@@ -198,6 +211,10 @@ Open the **Report Navigator**, select the latest test run, and click the **Cover
 
 ![Coverage report](Images/test_cov.png)
 
+Xcode also shows a total of **12%** next to "Coverage" in the Report Navigator. That total includes the Firebase packages (`FirebaseAuth`, `FirebaseCore` and others) as well as our own code, so it is not the same as the app's own **10.5%** below.
+
+![Coverage total in the Report Navigator](Images/test_cov_total.png)
+
 ### If the tests do not run
 1. Go to **Product → Scheme → Edit Scheme**, select **Test** on the left, and make sure the test plan **ForLess (Autocreated)** is listed with 2 test targets, as shown below.
 
@@ -218,7 +235,7 @@ Screenshots of the test run and coverage on our machine:
 ![Coverage 1](Images/test_cov1.png)
 ![Coverage 2](Images/test_cov2.png)
 
-Overall, the app has **11.3%** line coverage (`ForLess.app`). The files with logic that does not depend on Firebase are well covered: `Deal.swift` 100%, `PhotoStorage.swift` 88.9%, and `CachedAsyncImage.swift` 95.1%. `CartStore.swift` shows 33.3%, because the file also contains the cart bar screen (`CartBar`), which the unit tests do not draw. Some screens that open when the app launches are also covered by the UI launch test (for example `HomeView` 79.8%, `RootView` 75%, `CustomerTabView` 94.7%, `SplashView` 100%). The overall number is low because most of the code is SwiftUI screens and Firebase code. Most files with low or no coverage have these reasons:
+Overall, the app has **10.5%** line coverage (`ForLess.app`). The files with logic that does not depend on Firebase are well covered: `PhotoStorage.swift` 88.9% and `CachedAsyncImage.swift` 95.1%. `Deal.swift` shows 26.7%, because the Sprint 6 meal-period code added to it is not covered by the unit tests yet. `CartStore.swift` shows 33.3%, because the file also contains the cart bar screen (`CartBar`), which the unit tests do not draw. Some screens that open when the app launches are also covered by the UI launch test (for example `HomeView` 79.3%, `RootView` 88.9%, `CustomerTabView` 94.7%, `SplashView` 100%). The overall number is low because most of the code is SwiftUI screens and Firebase code. Most files with low or no coverage have these reasons:
 
 1. **Most SwiftUI screens (for example `AddDealView`, `CheckoutView`, `OrderTrackingView`, `SignInView`):** These are screens, so we checked them by hand with the checklist below and with think-aloud sessions with users, instead of unit tests.
 2. **AuthManager and DataStore:** These call Firebase Authentication and Firestore directly (sign-up, sign-in, loading and saving users, stores, deals and orders). They mostly wrap built-in Firebase functions, so testing them would mostly be testing Firebase itself, and they need a real signed-in account and a network connection.
@@ -298,10 +315,11 @@ The customer side has **3 tabs**: **Home**, **Orders** and **Profile**. The busi
   - Tap a deal to see the price, pickup time and quantity. Tap the heart to save it as a favorite.
   - Try it: set the quantity, tap "Add to cart", then open the cart and tap Pay.
 - **Orders (customer)**
-  - Shows the active order with live tracking, and past orders marked "Picked up".
+  - Shows the active order with live tracking, and past orders marked "Picked up". Each order shows the store name and date, then its items.
   - Try it: place an order, then change its status from the business account and watch the status change here.
 - **Profile (customer)**
   - Shows order history, favorites, saved locations, payment methods, notification settings, and a summary of money saved and meals rescued.
+  - The Notifications screen has a working "Expiry reminders" switch. The other switches are saved on the phone, but no push notifications are sent for them yet.
   - Try it: tap "Favorites" to see saved deals and stores.
 - **Dashboard (business)**
   - Shows today's overview (new orders, live deals, meals saved), new orders, and live deals.
@@ -310,9 +328,9 @@ The customer side has **3 tabs**: **Home**, **Orders** and **Profile**. The busi
   - Lists orders with filters (All, New, Preparing, Ready).
   - Try it: open an order, tap "Accept & start preparing", then "Mark as ready for pickup", then enter the customer's 4-digit code (shown on the customer's tracking screen) and tap "Confirm pickup".
 - **Add deal (business)**
-  - Try it: choose Meal or Grocery item, add a photo, fill in the details and tap "Publish deal".
+  - Try it: choose Meal or Grocery item, add a photo (or tap an earlier photo to reuse it), pick Breakfast, Lunch or Dinner for a meal, fill in the details and tap "Publish deal".
 - **Profile (business)**
-  - Open "Sales & analytics" for weekly, monthly and all-time totals and best sellers.
+  - Open "Sales & analytics" for the last 7 days, the last 30 days and all-time totals, surplus by meal, customers, impact and best sellers.
 
 **Pull down to refresh** on the business screens. The customer's order tracking screen updates by itself, but the business lists reload when opened or pulled down.
 
