@@ -12,6 +12,13 @@
 //  and All time has a line that shows how total sales grew (no dates).
 //  Only orders that were picked up are counted, by the day they were ordered.
 //
+//  Sprint 6 additions:
+//  - Surplus by meal: for breakfast, lunch and dinner leftovers (and groceries),
+//    how much sold, how much was left unsold, and the latest time orders still came in.
+//  - Customers: unique and returning customers, and how many orders were completed.
+//  - Impact (UN SDG 12.3, halving food waste): food rescued, CO2e avoided
+//    and money customers saved. Food and CO2 are estimates (see ImpactEstimate).
+//
 
 import SwiftUI
 import Charts
@@ -19,6 +26,10 @@ import Charts
 struct SalesAnalyticsView: View {
     let orders: [Order]            // all orders of the store
     let deals: [String: Deal]      // dealId -> deal (for the best sellers' pictures)
+    var storeId: String? = nil     // Sprint 6: used to load all of the store's deals (also unsold ones)
+
+    @State private var allDeals: [Deal] = []
+    @StateObject private var data = DataStore()
 
     enum Period: String, CaseIterable {
         case week = "Weekly"
@@ -170,6 +181,291 @@ struct SalesAnalyticsView: View {
         return Array(sorted.prefix(3))
     }
 
+    // MARK: - Sprint 6: surplus by meal
+
+    /// One row of the "Surplus by meal" card.
+    struct SurplusRow: Identifiable {
+        let id: String          // "Breakfast", "Lunch", "Dinner" or "Groceries"
+        let icon: String
+        let sold: Int
+        let unsold: Int         // left over when the pickup window or expiry date passed
+        let lastOrder: Date?    // latest time of day an order came in
+
+        var sellThrough: Int? {
+            let total = sold + unsold
+            return total == 0 ? nil : Int((Double(sold) / Double(total) * 100).rounded())
+        }
+    }
+
+    /// Finds a deal by its ID (all store deals first, then the ones from orders).
+    private func dealFor(_ id: String) -> Deal? {
+        allDeals.first { $0.id == id } ?? deals[id]
+    }
+
+    /// "Breakfast", "Lunch", "Dinner" or "Groceries" for a deal.
+    private func group(of deal: Deal) -> String {
+        deal.kind == .grocery ? "Groceries" : deal.period.title
+    }
+
+    /// Deals in this period whose pickup window (meals) or expiry date (groceries) has passed.
+    private var finishedDeals: [Deal] {
+        let now = Date()
+        return allDeals.filter { deal in
+            if let start = periodStart, deal.pickupStart < start { return false }
+            let end = deal.kind == .grocery ? (deal.expiryDate ?? deal.pickupEnd) : deal.pickupEnd
+            return end < now
+        }
+    }
+
+    private var surplusRows: [SurplusRow] {
+        var sold: [String: Int] = [:]
+        var lastOrder: [String: Date] = [:]
+        for order in periodOrders {
+            for item in order.items {
+                guard let deal = dealFor(item.dealId) else { continue }
+                let key = group(of: deal)
+                sold[key, default: 0] += item.quantity
+                // Keep only the time of day, to compare orders from different days
+                let time = timeOfDay(order.createdAt)
+                if time > (lastOrder[key] ?? .distantPast) { lastOrder[key] = time }
+            }
+        }
+        var unsold: [String: Int] = [:]
+        for deal in finishedDeals {
+            unsold[group(of: deal), default: 0] += deal.quantityLeft
+        }
+        let groups: [(String, String)] = [
+            ("Breakfast", "sunrise"), ("Lunch", "sun.max"),
+            ("Dinner", "moon.stars"), ("Groceries", "cart")
+        ]
+        return groups.compactMap { name, icon in
+            let row = SurplusRow(id: name, icon: icon, sold: sold[name] ?? 0,
+                                 unsold: unsold[name] ?? 0, lastOrder: lastOrder[name])
+            return row.sold + row.unsold > 0 ? row : nil
+        }
+    }
+
+    /// The same clock time, but on today's date.
+    private func timeOfDay(_ date: Date) -> Date {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return calendar.date(bySettingHour: parts.hour ?? 0, minute: parts.minute ?? 0, second: 0, of: Date()) ?? date
+    }
+
+    /// The meal with the most unsold items, for the tip under the card.
+    private var tip: String? {
+        guard let worst = surplusRows.filter({ $0.unsold > 0 }).max(by: { $0.unsold < $1.unsold }) else { return nil }
+        if worst.id == "Groceries" {
+            return "\(worst.unsold) grocery items expired unsold. Try a bigger discount a few days before the expiry date."
+        }
+        var text = "\(worst.unsold) \(worst.id.lowercased()) items were left unsold."
+        if let last = worst.lastOrder {
+            text += " Orders usually stop by \(last.formatted(date: .omitted, time: .shortened)), so post \(worst.id.lowercased()) leftovers earlier or with a bigger discount."
+        } else {
+            text += " Try posting them earlier or with a bigger discount."
+        }
+        return text
+    }
+
+    private var surplusByMealCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("SURPLUS BY MEAL")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Color.muted)
+
+            if surplusRows.isEmpty {
+                Text("Once your deals finish, you will see how much of each meal's leftovers sold.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.muted)
+            }
+
+            ForEach(surplusRows) { row in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        Image(systemName: row.icon)
+                            .frame(width: 28)
+                            .foregroundStyle(Color.brand)
+                        Text(row.id)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Color.ink)
+                        Spacer()
+                        if let percent = row.sellThrough {
+                            Text("\(percent)% sold")
+                                .font(.system(size: 14, weight: .heavy))
+                                .foregroundStyle(percent >= 75 ? Color(hex: 0x1E6B45) : Color.brandText)
+                        }
+                    }
+                    // Bar: sold (dark) vs left unsold (light)
+                    GeometryReader { geometry in
+                        let total = max(row.sold + row.unsold, 1)
+                        HStack(spacing: 0) {
+                            Rectangle().fill(Color.brand)
+                                .frame(width: geometry.size.width * CGFloat(row.sold) / CGFloat(total))
+                            Rectangle().fill(Color.brand.opacity(0.2))
+                        }
+                        .clipShape(Capsule())
+                    }
+                    .frame(height: 8)
+
+                    Text(rowDetail(row))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.muted)
+                }
+                .padding(.vertical, 4)
+            }
+
+            if let tip {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "lightbulb")
+                        .foregroundStyle(Color.brand)
+                    Text(tip)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.brandDark)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.brandLight, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func rowDetail(_ row: SurplusRow) -> String {
+        var text = "\(row.sold) sold · \(row.unsold) left unsold"
+        if let last = row.lastOrder {
+            text += " · last order around \(last.formatted(date: .omitted, time: .shortened))"
+        }
+        return text
+    }
+
+    // MARK: - Sprint 6: customers and completion
+
+    /// All orders placed in this period (any status), to compare completed with cancelled.
+    private var allPeriodOrders: [Order] {
+        orders.filter { order in
+            guard let start = periodStart else { return true }
+            return order.createdAt >= start
+        }
+    }
+
+    private var uniqueCustomers: Int {
+        Set(periodOrders.map { $0.customerId }).count
+    }
+
+    /// Customers in this period who have ordered at least twice from this store (ever).
+    private var returningCustomers: Int {
+        let periodCustomers = Set(periodOrders.map { $0.customerId })
+        var counts: [String: Int] = [:]
+        for order in doneOrders { counts[order.customerId, default: 0] += 1 }
+        return periodCustomers.filter { (counts[$0] ?? 0) >= 2 }.count
+    }
+
+    /// Picked up orders out of all finished ones (picked up + cancelled/declined).
+    private var completionRate: Int? {
+        let finished = allPeriodOrders.filter { $0.status == .pickedUp || $0.status == .cancelled }
+        guard !finished.isEmpty else { return nil }
+        let done = finished.filter { $0.status == .pickedUp }.count
+        return Int((Double(done) / Double(finished.count) * 100).rounded())
+    }
+
+    private var customersCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("CUSTOMERS")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Color.muted)
+            HStack(spacing: 10) {
+                statBox(value: "\(uniqueCustomers)", label: "Customers",
+                        textColor: Color.brandDark, background: Color.brandLight)
+                statBox(value: "\(returningCustomers)", label: "Returning",
+                        textColor: Color(hex: 0x1E6B45), background: Color(hex: 0xE7F3EC))
+                statBox(value: completionRate.map { "\($0)%" } ?? "–", label: "Completed",
+                        textColor: Color.brandDark, background: Color.brandLight)
+            }
+            Text("Completed = orders picked up out of all orders that were picked up, declined or cancelled.")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    // MARK: - Sprint 6: impact (SDG 12.3)
+
+    /// Rough averages used for the impact numbers. Change them if you find better figures.
+    enum ImpactEstimate {
+        static let kgPerMeal = 0.4          // average weight of one surplus meal or grocery item
+        static let co2PerKgFood = 2.5       // kg CO2e avoided per kg of food not wasted
+    }
+
+    private var foodRescuedKg: Double {
+        Double(mealsSaved) * ImpactEstimate.kgPerMeal
+    }
+
+    private var co2AvoidedKg: Double {
+        foodRescuedKg * ImpactEstimate.co2PerKgFood
+    }
+
+    /// How much customers saved compared with the original prices.
+    private var customerSavings: Double {
+        periodOrders.reduce(0) { total, order in
+            total + order.items.reduce(0) { sum, item in
+                guard let original = deals[item.dealId]?.originalPrice else { return sum }
+                return sum + max(0, original - item.price) * Double(item.quantity)
+            }
+        }
+    }
+
+    private func kgText(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...1))) + " kg"
+    }
+
+    private var impactCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("YOUR IMPACT")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.muted)
+                Spacer()
+                Text("SDG 12.3 · Less food waste")
+                    .font(.system(size: 11, weight: .bold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .foregroundStyle(Color(hex: 0x1E6B45))
+                    .background(Color(hex: 0xE7F3EC), in: Capsule())
+            }
+
+            impactRow(icon: "leaf", title: "Food rescued", value: "≈ " + kgText(foodRescuedKg))
+            impactRow(icon: "cloud", title: "CO₂e avoided", value: "≈ " + kgText(co2AvoidedKg))
+            impactRow(icon: "banknote", title: "Customers saved", value: qar(customerSavings))
+            impactRow(icon: "arrow.uturn.up", title: "Earned from food that would be wasted", value: qar(totalSales))
+
+            Text("Food and CO₂e are estimates: about \(ImpactEstimate.kgPerMeal.formatted()) kg per item and \(ImpactEstimate.co2PerKgFood.formatted()) kg CO₂e per kg of food.")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func impactRow(icon: String, title: String, value: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .frame(width: 32, height: 32)
+                .foregroundStyle(Color(hex: 0x1E6B45))
+                .background(Color(hex: 0xE7F3EC), in: RoundedRectangle(cornerRadius: 10))
+            Text(title)
+                .font(.system(size: 14))
+                .foregroundStyle(Color.ink)
+            Spacer()
+            Text(value)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Color.ink)
+        }
+    }
+
     // MARK: - Screen
 
     var body: some View {
@@ -178,6 +474,9 @@ struct SalesAnalyticsView: View {
                 periodPicker
                 salesCard
                 statBoxes
+                surplusByMealCard
+                customersCard
+                impactCard
                 bestSellersCard
             }
             .padding(.horizontal, 20)
@@ -187,6 +486,11 @@ struct SalesAnalyticsView: View {
         .background(Color.appBackground)
         .navigationTitle("Sales & analytics")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            if let storeId {
+                allDeals = (try? await data.fetchDeals(storeId: storeId)) ?? []
+            }
+        }
     }
 
     // MARK: - Pieces of the screen

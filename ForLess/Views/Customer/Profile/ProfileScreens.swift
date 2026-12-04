@@ -9,7 +9,8 @@
 //  The screens opened from the Profile menu:
 //  Payment methods, Notifications and Help & support.
 //  They are simple screens: payments are not connected to a real provider,
-//  the notification switches are only saved on this phone,
+//  the notification switches are saved on this phone (pickup and
+//  expiry reminders are scheduled by NotificationManager),
 //  and Help & support copies the team email.
 //
  
@@ -88,6 +89,7 @@ struct NotificationsView: View {
     @AppStorage("notifyNewDeals") private var newDeals = true
     @AppStorage("notifyOrderUpdates") private var orderUpdates = true
     @AppStorage("notifyFavorites") private var favorites = true
+    @AppStorage("notifyExpiry") private var expiry = true
  
     var body: some View {
         ScrollView {
@@ -98,6 +100,8 @@ struct NotificationsView: View {
                     toggleRow("Order updates", "When your order is confirmed, ready and picked up", $orderUpdates)
                     Divider()
                     toggleRow("Favorite stores", "Deals from stores you saved with the heart", $favorites)
+                    Divider()
+                    toggleRow("Expiry reminders", "A reminder the day before a grocery item you bought expires", $expiry)
                 }
                 .padding(.horizontal, 14)
                 .background(Color.white, in: RoundedRectangle(cornerRadius: 18))

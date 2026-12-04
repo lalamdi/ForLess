@@ -249,70 +249,92 @@ struct OrdersView: View {
 
     // MARK: - Order card
 
+    /// Sprint 6: the restaurant name is at the top of each order,
+    /// followed by its items (suggested in follow-up testing).
     private func orderCard(_ order: Order) -> some View {
         let firstItem = order.items.first
         let deal = data.deals.first {
             $0.id == firstItem?.dealId
         }
-        let extraItems = order.items.count - 1
         let originalTotal = order.total + saved(for: order)
+        let type = storeType(of: order)
 
-        return HStack(spacing: 12) {
+        return NavigationLink {
+            OrderTrackingView(
+                order: order,
+                storeName: storeName(of: order),
+                storeAddress: data.stores.first {
+                    $0.id == order.storeId
+                }?.address ?? "Address unavailable"
+            )
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
 
-            // Tapping the order opens its live tracking screen.
-            NavigationLink {
-                OrderTrackingView(
-                    order: order,
-                    storeName: storeName(of: order),
-                    storeAddress: data.stores.first {
-                        $0.id == order.storeId
-                    }?.address ?? "Address unavailable"
-                )
-            } label: {
-                HStack(spacing: 12) {
-                    orderImage(deal)
-                        .frame(width: 68, height: 68)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(firstItem?.title ?? "Order")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Color.ink)
-                            .lineLimit(2)
-
-                        Text(
-                            extraItems > 0
-                            ? "\(storeName(of: order)) · \(dateText(order.createdAt)) · +\(extraItems) more"
-                            : "\(storeName(of: order)) · \(dateText(order.createdAt))"
-                        )
+                // Restaurant / store name and date
+                HStack(spacing: 8) {
+                    Image(systemName: type == .grocery ? "cart" : "storefront")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.brand)
+                    Text(storeName(of: order))
+                        .font(.system(size: 16, weight: .heavy))
+                        .foregroundStyle(Color.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(dateText(order.createdAt))
                         .font(.system(size: 12))
                         .foregroundStyle(Color.muted)
-                        .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.muted)
+                }
 
-                        HStack(spacing: 6) {
-                            Text(qar(order.total))
-                                .font(.system(size: 14, weight: .heavy))
-                                .foregroundStyle(Color.brandText)
+                Divider()
 
-                            if originalTotal > order.total {
-                                Text(qar(originalTotal))
-                                    .font(.system(size: 11))
-                                    .strikethrough()
+                HStack(alignment: .top, spacing: 12) {
+                    orderImage(deal)
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                    // Each item of the order
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(order.items, id: \.self) { item in
+                            HStack(spacing: 6) {
+                                Text("\(item.quantity)×")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(Color.brandText)
+                                Text(item.title)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Color.ink)
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Text(qar(item.price * Double(item.quantity)))
+                                    .font(.system(size: 12))
                                     .foregroundStyle(Color.muted)
                             }
                         }
-
-                        statusLabel(order.status)
                     }
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
 
-            Spacer(minLength: 0)
+                // Total and status
+                HStack(spacing: 6) {
+                    statusLabel(order.status)
+                    Spacer()
+                    if originalTotal > order.total {
+                        Text(qar(originalTotal))
+                            .font(.system(size: 11))
+                            .strikethrough()
+                            .foregroundStyle(Color.muted)
+                    }
+                    Text(qar(order.total))
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundStyle(Color.brandText)
+                }
+            }
+            .padding(14)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(Rectangle())
         }
-        .padding(12)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
+        .buttonStyle(.plain)
     }
 
     // MARK: - Status label

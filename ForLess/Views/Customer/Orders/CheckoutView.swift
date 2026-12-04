@@ -509,6 +509,13 @@ struct CheckoutView: View {
                 )
             }
 
+            // Sprint 6: pickup and grocery expiry reminders
+            NotificationManager.scheduleReminders(
+                orderId: orderId,
+                storeName: storeName,
+                deals: lines.map { $0.deal }
+            )
+
             placed = PlacedOrder(
                 id: orderId,
                 order: order,
